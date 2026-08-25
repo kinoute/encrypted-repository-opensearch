@@ -78,7 +78,7 @@ testingConventions.enabled = true
 
 buildscript {
     ext {
-        opensearch_version = "3.3.2"
+        opensearch_version = "3.5.0"
     }
 
     repositories {
@@ -99,6 +99,13 @@ repositories {
     maven { url "https://aws.oss.sonatype.org/content/repositories/snapshots" }
     mavenCentral()
     maven { url "https://plugins.gradle.org/m2/" }
+}
+
+// OpenSearch 3.5.0 disagrees with itself on error_prone_annotations: the server POM pins
+// 2.45.0 while the log4j-api 2.25.3 it drags in pins 2.38.0. build-tools runs with
+// failOnVersionConflict(), so the resolution is fatal instead of just picking the newest.
+configurations.all {
+    resolutionStrategy.force "com.google.errorprone:error_prone_annotations:2.45.0"
 }
 
 test {
