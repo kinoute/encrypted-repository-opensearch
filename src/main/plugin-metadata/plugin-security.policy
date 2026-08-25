@@ -1,8 +1,8 @@
 grant {
-  //BC permissions
-  permission java.security.SecurityPermission "putProviderProperty.BC";
-  permission java.security.SecurityPermission "insertProvider.BC";
-  permission java.security.SecurityPermission "removeProviderProperty.BC";
+  //BouncyCastle FIPS permissions
+  permission java.security.SecurityPermission "putProviderProperty.BCFIPS";
+  permission java.security.SecurityPermission "insertProvider.BCFIPS";
+  permission java.security.SecurityPermission "removeProviderProperty.BCFIPS";
   permission java.util.PropertyPermission "jdk.tls.rejectClientInitiatedRenegotiation", "write";
 
   permission java.security.SecurityPermission "getProperty.*";

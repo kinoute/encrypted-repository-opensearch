@@ -78,7 +78,7 @@ testingConventions.enabled = true
 
 buildscript {
     ext {
-        opensearch_version = "3.3.2"
+        opensearch_version = "3.6.0"
     }
 
     repositories {
@@ -101,6 +101,13 @@ repositories {
     maven { url "https://plugins.gradle.org/m2/" }
 }
 
+// Since 3.5.0 OpenSearch disagrees with itself on error_prone_annotations: the server POM pins
+// 2.45.0 while the log4j-api it drags in pins 2.38.0. build-tools runs with failOnVersionConflict(),
+// so the resolution is fatal instead of just picking the newest.
+configurations.all {
+    resolutionStrategy.force "com.google.errorprone:error_prone_annotations:2.45.0"
+}
+
 test {
     minHeapSize = "1024m"
     maxHeapSize = "1024m"
@@ -111,8 +118,13 @@ test {
     systemProperty "es.set.netty.runtime.available.processors", "false"
 }
 
+// From 3.6.0 OpenSearch publishes a single FIPS-capable distribution, so bc-fips and friends now
+// sit in the server's lib/ (opensearch-project/OpenSearch#20400). Bundling bcprov-jdk18on on top of
+// that duplicates 784 classes and opensearch-plugin install fails its jar hell check, so compile
+// against the provider the distribution already loads rather than shipping our own copy.
 dependencies {
-    implementation "org.bouncycastle:bcprov-jdk18on:1.83"
+    compileOnly "org.bouncycastle:bc-fips:${versions.bouncycastle_jce}"
+    testImplementation "org.bouncycastle:bc-fips:${versions.bouncycastle_jce}"
 }
 
 forbiddenPatterns {

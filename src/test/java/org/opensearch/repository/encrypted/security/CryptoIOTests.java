@@ -5,7 +5,7 @@
 
 package org.opensearch.repository.encrypted.security;
 
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.jcajce.provider.BouncyCastleFipsProvider;
 import org.junit.BeforeClass;
 import org.opensearch.test.OpenSearchTestCase;
 
@@ -19,13 +19,13 @@ public class CryptoIOTests extends OpenSearchTestCase {
 
 	private static final int MAX_BYES_SIZE = 18_192;
 
-	private final Provider securityProvider = new BouncyCastleProvider();
+	private final Provider securityProvider = new BouncyCastleFipsProvider();
 
 	private final EncryptionData encData = new EncryptionDataGenerator(securityProvider).generate();
 
 	@BeforeClass
 	static void setupProvider() {
-		Security.addProvider(new BouncyCastleProvider());
+		Security.addProvider(new BouncyCastleFipsProvider());
 	}
 
 	public void testEncryptAndDecrypt() throws IOException {
