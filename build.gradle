@@ -78,7 +78,7 @@ testingConventions.enabled = true
 
 buildscript {
     ext {
-        opensearch_version = "3.3.2"
+        opensearch_version = "3.4.0"
     }
 
     repositories {
@@ -144,6 +144,38 @@ testClusters.integTest {
 
 run {
     useCluster testClusters.integTest
+}
+
+// org.opensearch.test:framework:3.4.0 ships a stub org.bouncycastle.jce.provider.BouncyCastleProvider
+// ("Mock provider for Netty's PKI testing facility, should never be used") so that
+// io.netty:netty-pkitesting links without a real BouncyCastle. It duplicates the class from the
+// bcprov this plugin bundles, and OpenSearchTestCase's static initializer runs an unconditional
+// jar hell check that aborts every test before it starts. Republish the framework jar without the
+// stub and use that copy wherever the original would land.
+// Scoped to 3.4.0 on purpose: the stub was introduced in 3.4.0 and removed again in 3.5.0.
+def testFrameworkJarName = "framework-${opensearch_version}.jar"
+
+def stubFreeTestFramework = tasks.register("stubFreeTestFramework", Jar) {
+    archiveFileName = "framework-${opensearch_version}-no-bc-stub.jar"
+    destinationDirectory = layout.buildDirectory.dir("patched-libs")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(zipTree(providers.provider {
+        configurations.testRuntimeClasspath.filter { it.name == testFrameworkJarName }.singleFile
+    })) {
+        exclude "org/bouncycastle/**"
+    }
+}
+
+def withoutBouncyCastleStub = { FileCollection classpath ->
+    files(stubFreeTestFramework, classpath.filter { it.name != testFrameworkJarName })
+}
+
+tasks.withType(Test).configureEach {
+    classpath = withoutBouncyCastleStub(classpath)
+}
+
+tasks.named("jarHell").configure {
+    classpath = withoutBouncyCastleStub(classpath)
 }
 
 task updateVersion {
