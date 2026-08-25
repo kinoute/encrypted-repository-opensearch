@@ -5,7 +5,7 @@
 
 package org.opensearch.repository.encrypted;
 
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.jcajce.provider.BouncyCastleFipsProvider;
 import org.opensearch.cluster.metadata.RepositoryMetadata;
 import org.opensearch.cluster.service.ClusterService;
 import org.opensearch.common.settings.Setting;
@@ -21,6 +21,7 @@ import org.opensearch.repositories.blobstore.BlobStoreRepository;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.security.PrivilegedExceptionAction;
 import java.security.Provider;
 import java.util.List;
 import java.util.Map;
@@ -42,9 +43,13 @@ public class EncryptedRepositoryPlugin extends Plugin implements RepositoryPlugi
 	public EncryptedRepositoryPlugin(final Settings settings) {
 		this.encryptedRepositorySettings = loadSettings(settings);
 		try {
-			this.securityProvider = Permissions.doPrivileged(BouncyCastleProvider::new);
+			// BouncyCastleFipsProvider has several constructors, so the bare
+			// method reference is inexact and matches the CheckedRunnable
+			// overload too. The cast pins the one that returns a value.
+			this.securityProvider = Permissions
+					.doPrivileged((PrivilegedExceptionAction<Provider>) BouncyCastleFipsProvider::new);
 		} catch (IOException e) {
-			throw new RuntimeException("Couldn't register BouncyCastle security provider", e);
+			throw new RuntimeException("Couldn't register BouncyCastle FIPS security provider", e);
 		}
 	}
 

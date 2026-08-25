@@ -5,7 +5,7 @@
 
 package org.opensearch.repository.encrypted;
 
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.jcajce.provider.BouncyCastleFipsProvider;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemWriter;
 import org.junit.Before;
@@ -36,8 +36,11 @@ public abstract class RsaKeyAwareTest extends OpenSearchTestCase {
 
 	@Before
 	public void setupKeys() throws Exception {
-		securityProvider = new BouncyCastleProvider();
-		final KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA", securityProvider);
+		securityProvider = new BouncyCastleFipsProvider();
+		// Generated with the JDK provider on purpose: RsaKeysReader materializes keys
+		// through the JDK KeyFactory, and a BCFIPS key never equals a SunRsaSign one
+		// even when both describe the same modulus and exponents.
+		final KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
 		keyPairGenerator.initialize(2048, new SecureRandom());
 		rsaKeyPair = keyPairGenerator.generateKeyPair();
 

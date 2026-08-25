@@ -101,9 +101,17 @@ public class EncryptionDataSerializer implements Encryptor, Decryptor {
 		}
 	}
 
+	// Signed with the JDK provider, not securityProvider.
+	//
+	// This format wraps and signs with the same RSA key pair, which FIPS forbids:
+	// BCFIPS answers "Attempt to sign/verify with RSA modulus already used for
+	// encrypt/decrypt". SunRsaSign does not enforce that separation.
+	//
+	// SHA512withRSA is PKCS#1 v1.5 and provider-independent, so signatures stay
+	// readable by, and readable from, the older bcprov-based releases.
 	private byte[] sign(final byte[] bytes) {
 		try {
-			final Signature signature = Signature.getInstance(SIGNATURE_ALGORITHM, securityProvider);
+			final Signature signature = Signature.getInstance(SIGNATURE_ALGORITHM);
 			signature.initSign(rsaKeyPair.getPrivate());
 			signature.update(bytes);
 			return signature.sign();
@@ -112,9 +120,11 @@ public class EncryptionDataSerializer implements Encryptor, Decryptor {
 		}
 	}
 
+	// Verified with the JDK provider for the same reason as sign(): FIPS key
+	// separation.
 	private void verifySignature(final byte[] expectedSignature, final byte[] data) {
 		try {
-			final Signature signature = Signature.getInstance(SIGNATURE_ALGORITHM, securityProvider);
+			final Signature signature = Signature.getInstance(SIGNATURE_ALGORITHM);
 			signature.initVerify(rsaKeyPair.getPublic());
 			signature.update(data);
 			if (!signature.verify(expectedSignature)) {

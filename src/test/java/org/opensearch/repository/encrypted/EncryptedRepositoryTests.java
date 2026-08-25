@@ -5,7 +5,7 @@
 
 package org.opensearch.repository.encrypted;
 
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.jcajce.provider.BouncyCastleFipsProvider;
 import org.junit.Before;
 import org.opensearch.cluster.metadata.RepositoryMetadata;
 import org.opensearch.cluster.service.ClusterApplierService;
@@ -37,6 +37,8 @@ import static org.opensearch.indices.RemoteStoreSettings.CLUSTER_REMOTE_STORE_PA
 import static org.opensearch.indices.RemoteStoreSettings.CLUSTER_REMOTE_STORE_TRANSLOG_METADATA;
 import static org.opensearch.indices.RemoteStoreSettings.CLUSTER_REMOTE_TRANSLOG_BUFFER_INTERVAL_SETTING;
 import static org.opensearch.indices.RemoteStoreSettings.CLUSTER_REMOTE_TRANSLOG_TRANSFER_TIMEOUT_SETTING;
+import static org.opensearch.indices.RemoteStoreSettings.CLUSTER_REMOTE_UPLOADED_SEGMENTS_CLEANUP_THRESHOLD_SETTING;
+import static org.opensearch.indices.RemoteStoreSettings.CLUSTER_SERVER_SIDE_ENCRYPTION_ENABLED;
 
 public class EncryptedRepositoryTests extends OpenSearchTestCase {
 
@@ -59,7 +61,8 @@ public class EncryptedRepositoryTests extends OpenSearchTestCase {
 			CLUSTER_REMOTE_INDEX_SEGMENT_METADATA_RETENTION_MAX_COUNT_SETTING,
 			CLUSTER_REMOTE_TRANSLOG_TRANSFER_TIMEOUT_SETTING, CLUSTER_REMOTE_STORE_PATH_TYPE_SETTING,
 			CLUSTER_REMOTE_STORE_TRANSLOG_METADATA, CLUSTER_REMOTE_STORE_PATH_HASH_ALGORITHM_SETTING,
-			CLUSTER_REMOTE_MAX_TRANSLOG_READERS, CLUSTER_REMOTE_SEGMENT_TRANSFER_TIMEOUT_SETTING);
+			CLUSTER_REMOTE_MAX_TRANSLOG_READERS, CLUSTER_REMOTE_SEGMENT_TRANSFER_TIMEOUT_SETTING,
+			CLUSTER_SERVER_SIDE_ENCRYPTION_ENABLED, CLUSTER_REMOTE_UPLOADED_SEGMENTS_CLEANUP_THRESHOLD_SETTING);
 
 	@Before
 	public void setupMocks() throws Exception {
@@ -85,7 +88,7 @@ public class EncryptedRepositoryTests extends OpenSearchTestCase {
 		final EncryptedRepository repository = new EncryptedRepository(mockRepositoryMetadata,
 				EncryptedRepositorySettings.load(settings), "fs", mockedBlobStoreRepository,
 				mockedNamedXContentRegistry, mockedClusterService, mockedCache, mockedRecoverySettings,
-				new BouncyCastleProvider());
+				new BouncyCastleFipsProvider());
 
 		repository.start();
 		verify(mockedBlobStoreRepository).start();

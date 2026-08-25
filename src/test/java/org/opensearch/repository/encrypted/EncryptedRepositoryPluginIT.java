@@ -8,7 +8,7 @@ package org.opensearch.repository.encrypted;
 import com.carrotsearch.randomizedtesting.annotations.ThreadLeakScope;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.jcajce.provider.BouncyCastleFipsProvider;
 import org.junit.BeforeClass;
 import org.opensearch.common.settings.MockSecureSettings;
 import org.opensearch.common.settings.Settings;
@@ -46,7 +46,7 @@ public class EncryptedRepositoryPluginIT extends OpenSearchIntegTestCase {
 		LOGGER.info("Create RSA Keys");
 		Permissions.doPrivileged(() -> {
 			try {
-				final Provider securityProvider = new BouncyCastleProvider();
+				final Provider securityProvider = new BouncyCastleFipsProvider();
 				LOGGER.info("Create RSA Keys");
 				final KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA", securityProvider);
 				keyPairGenerator.initialize(2048, new SecureRandom());
