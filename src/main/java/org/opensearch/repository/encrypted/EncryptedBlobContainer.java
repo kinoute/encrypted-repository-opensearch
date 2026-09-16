@@ -11,6 +11,7 @@ import org.opensearch.common.blobstore.BlobPath;
 import org.opensearch.common.blobstore.DeleteResult;
 import org.opensearch.common.blobstore.InputStreamWithMetadata;
 import org.opensearch.common.blobstore.support.AbstractBlobContainer;
+import org.opensearch.common.cache.Cache;
 import org.opensearch.repository.encrypted.security.CryptoIO;
 
 import java.io.ByteArrayInputStream;
@@ -18,6 +19,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 
 final class EncryptedBlobContainer extends AbstractBlobContainer {
 
@@ -25,10 +27,14 @@ final class EncryptedBlobContainer extends AbstractBlobContainer {
 
 	private final CryptoIO cryptoIo;
 
-	EncryptedBlobContainer(final BlobPath path, final CryptoIO cryptoIo, final BlobContainer storageBlobContainer) {
+	private final Cache<String, byte[]> ivCache;
+
+	EncryptedBlobContainer(final BlobPath path, final CryptoIO cryptoIo, final BlobContainer storageBlobContainer,
+			final Cache<String, byte[]> ivCache) {
 		super(path);
 		this.storageBlobContainer = storageBlobContainer;
 		this.cryptoIo = cryptoIo;
+		this.ivCache = ivCache;
 	}
 
 	@Override
@@ -66,6 +72,14 @@ final class EncryptedBlobContainer extends AbstractBlobContainer {
 	}
 
 	private byte[] readIv(final String blobName) throws IOException {
+		try {
+			return ivCache.computeIfAbsent(ivCacheKey(blobName), key -> loadIv(blobName));
+		} catch (final ExecutionException e) {
+			throw new IOException("Couldn't read the encryption IV of " + blobName, e.getCause());
+		}
+	}
+
+	private byte[] loadIv(final String blobName) throws IOException {
 		try (InputStream in = storageBlobContainer.readBlob(blobName, 0L, CryptoIO.GCM_IV_LENGTH)) {
 			final byte[] iv = in.readNBytes(CryptoIO.GCM_IV_LENGTH);
 			if (iv.length != CryptoIO.GCM_IV_LENGTH) {
@@ -75,9 +89,21 @@ final class EncryptedBlobContainer extends AbstractBlobContainer {
 		}
 	}
 
+	private String ivCacheKey(final String blobName) {
+		return path().buildAsString() + blobName;
+	}
+
+	// A rewritten blob gets a fresh random IV, so a stale cached one would
+	// decrypt its ranges into silent garbage. Every path that can replace or
+	// drop a blob forgets what it knows about it first.
+	private void invalidateIv(final String blobName) {
+		ivCache.invalidate(ivCacheKey(blobName));
+	}
+
 	@Override
 	public void writeBlob(final String blobName, final InputStream inputStream, final long blobSize,
 			final boolean failIfAlreadyExists) throws IOException {
+		invalidateIv(blobName);
 		storageBlobContainer.writeBlob(blobName, cryptoIo.encrypt(inputStream), cryptoIo.encryptedStreamSize(blobSize),
 				failIfAlreadyExists);
 	}
@@ -85,6 +111,7 @@ final class EncryptedBlobContainer extends AbstractBlobContainer {
 	@Override
 	public void writeBlobAtomic(final String blobName, final InputStream inputStream, final long blobSize,
 			final boolean failIfAlreadyExists) throws IOException {
+		invalidateIv(blobName);
 		storageBlobContainer.writeBlobAtomic(blobName, cryptoIo.encrypt(inputStream),
 				cryptoIo.encryptedStreamSize(blobSize), failIfAlreadyExists);
 	}
@@ -98,6 +125,7 @@ final class EncryptedBlobContainer extends AbstractBlobContainer {
 	@Override
 	public void writeBlobWithMetadata(final String blobName, final InputStream inputStream, final long blobSize,
 			final boolean failIfAlreadyExists, final Map<String, String> metadata) throws IOException {
+		invalidateIv(blobName);
 		storageBlobContainer.writeBlobWithMetadata(blobName, cryptoIo.encrypt(inputStream),
 				cryptoIo.encryptedStreamSize(blobSize), failIfAlreadyExists, metadata);
 	}
@@ -106,6 +134,7 @@ final class EncryptedBlobContainer extends AbstractBlobContainer {
 	public void writeBlobAtomicWithMetadata(final String blobName, final InputStream inputStream,
 			final Map<String, String> metadata, final long blobSize, final boolean failIfAlreadyExists)
 			throws IOException {
+		invalidateIv(blobName);
 		storageBlobContainer.writeBlobAtomicWithMetadata(blobName, cryptoIo.encrypt(inputStream), metadata,
 				cryptoIo.encryptedStreamSize(blobSize), failIfAlreadyExists);
 	}
@@ -118,11 +147,16 @@ final class EncryptedBlobContainer extends AbstractBlobContainer {
 
 	@Override
 	public DeleteResult delete() throws IOException {
+		// The cache is shared by the whole repository and can't be invalidated by
+		// path prefix, so a container-wide delete drops all of it. That costs a
+		// few IV reads on a snapshot deletion, which is rare.
+		ivCache.invalidateAll();
 		return storageBlobContainer.delete();
 	}
 
 	@Override
 	public void deleteBlobsIgnoringIfNotExists(final List<String> list) throws IOException {
+		list.forEach(this::invalidateIv);
 		storageBlobContainer.deleteBlobsIgnoringIfNotExists(list);
 	}
 
