@@ -10,13 +10,20 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.junit.BeforeClass;
+import org.opensearch.common.blobstore.BlobContainer;
+import org.opensearch.common.blobstore.BlobPath;
 import org.opensearch.common.settings.MockSecureSettings;
 import org.opensearch.common.settings.Settings;
 import org.opensearch.plugins.Plugin;
+import org.opensearch.repositories.RepositoriesService;
 import org.opensearch.repositories.RepositoryException;
+import org.opensearch.repositories.blobstore.BlobStoreRepository;
+import org.opensearch.repository.encrypted.security.CryptoIO;
 import org.opensearch.test.OpenSearchIntegTestCase;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -25,6 +32,7 @@ import java.security.Provider;
 import java.security.SecureRandom;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 
@@ -36,6 +44,10 @@ import static org.opensearch.repository.encrypted.RsaKeyAwareTest.writePemFile;
 public class EncryptedRepositoryPluginIT extends OpenSearchIntegTestCase {
 
 	static final Logger LOGGER = LogManager.getLogger(EncryptedRepositoryPluginIT.class);
+
+	static final int BLOB_SIZE = 8_192;
+
+	static final int MAX_RANGE_LENGTH = 1_024;
 
 	static Path publicKeyPem;
 
@@ -115,6 +127,34 @@ public class EncryptedRepositoryPluginIT extends OpenSearchIntegTestCase {
 				.setType(EncryptedRepository.REPOSITORY_TYPE).setSettings(Settings.builder()
 						.put(EncryptedRepositoryPlugin.STORAGE_TYPE_SETTING.getKey(), "fs").put("location", "fs-data"))
 				.execute().actionGet().isAcknowledged());
+	}
+
+	// Ranged reads are what a searchable snapshot asks the repository for.
+	// CryptoIOTests covers the counter arithmetic; this covers the wiring
+	// around it, where the container has to translate a plaintext range into
+	// the ciphertext range it asks the delegate for.
+	public void testReadBlobRange() throws IOException {
+		assertTrue(client().admin().cluster().preparePutRepository("enc-repo-range")
+				.setType(EncryptedRepository.REPOSITORY_TYPE)
+				.setSettings(Settings.builder().put(EncryptedRepositoryPlugin.STORAGE_TYPE_SETTING.getKey(), "fs")
+						.put("location", "fs-range-data"))
+				.execute().actionGet().isAcknowledged());
+
+		final BlobStoreRepository repository = (BlobStoreRepository) internalCluster()
+				.getCurrentClusterManagerNodeInstance(RepositoriesService.class).repository("enc-repo-range");
+		final BlobContainer blobContainer = repository.blobStore().blobContainer(BlobPath.cleanPath().add("range"));
+
+		final byte[] sequence = randomByteArrayOfLength(BLOB_SIZE);
+		blobContainer.writeBlob("blob", new ByteArrayInputStream(sequence), sequence.length, true);
+
+		final int block = CryptoIO.GCM_AES_BLOCK_LENGTH;
+		for (final int position : new int[]{0, 1, block - 1, block, BLOB_SIZE / 2, BLOB_SIZE - 1}) {
+			final int length = Math.min(randomIntBetween(1, MAX_RANGE_LENGTH), sequence.length - position);
+			try (InputStream in = blobContainer.readBlob("blob", position, length)) {
+				assertArrayEquals("range [" + position + ", " + (position + length) + ")",
+						Arrays.copyOfRange(sequence, position, position + length), in.readNBytes(length));
+			}
+		}
 	}
 
 }

@@ -20,6 +20,18 @@ with all official supported repository plugins:
 ## Features
 * Support for AES 256 bits keys
 * AES GCM with AAD encryption support
+* Ranged reads, so snapshots can be mounted as searchable snapshots (`remote_snapshot`)
+
+### Ranged reads and authentication
+
+A `remote_snapshot` index never downloads a whole blob, it asks the repository for the few
+byte ranges Lucene is about to touch. AES-GCM is AES-CTR plus an authentication tag, so its
+keystream is addressable and any range can be decrypted by deriving the counter. The on-disk
+format is unchanged and snapshots written by earlier versions stay readable as they are.
+
+The GCM tag covers the whole blob, so it cannot be verified on a partial read: **ranged reads
+provide confidentiality, not integrity**. Full reads — classic restores, repository metadata —
+keep the GCM verification they always had.
 
 ## Compatibility Matrix
 | OpenSearch |  Plugin | Release date |

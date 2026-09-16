@@ -13,6 +13,7 @@ import org.opensearch.common.blobstore.InputStreamWithMetadata;
 import org.opensearch.common.blobstore.support.AbstractBlobContainer;
 import org.opensearch.repository.encrypted.security.CryptoIO;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
@@ -40,9 +41,38 @@ final class EncryptedBlobContainer extends AbstractBlobContainer {
 		return cryptoIo.decrypt(storageBlobContainer.readBlob(s));
 	}
 
+	// Ranged reads are what searchable snapshots run on: a remote_snapshot
+	// index never downloads a whole part, it asks the blob container for the
+	// few blocks Lucene is about to touch. The encrypted blob is
+	// [IV][ciphertext][tag], so a plaintext range maps to a ciphertext range
+	// shifted by the IV and widened left to the AES block boundary, which
+	// CryptoIO then skips back over. See CryptoIO#decrypt(InputStream, byte[],
+	// long) for why this works on blobs written before it existed, and for the
+	// authentication it gives up.
+
 	@Override
-	public InputStream readBlob(final String path, final long position, final long length) throws IOException {
-		throw new UnsupportedOperationException("readBlob hasn't been implemented");
+	public InputStream readBlob(final String blobName, final long position, final long length) throws IOException {
+		if (position < 0L || length < 0L) {
+			throw new IllegalArgumentException("Position and length must be non-negative");
+		}
+		if (length == 0L) {
+			return new ByteArrayInputStream(new byte[0]);
+		}
+		final long alignedPosition = cryptoIo.alignedPosition(position);
+		final long cipherPosition = cryptoIo.cipherOffset(alignedPosition);
+		final long cipherLength = (position - alignedPosition) + length;
+		return cryptoIo.decrypt(storageBlobContainer.readBlob(blobName, cipherPosition, cipherLength), readIv(blobName),
+				position);
+	}
+
+	private byte[] readIv(final String blobName) throws IOException {
+		try (InputStream in = storageBlobContainer.readBlob(blobName, 0L, CryptoIO.GCM_IV_LENGTH)) {
+			final byte[] iv = in.readNBytes(CryptoIO.GCM_IV_LENGTH);
+			if (iv.length != CryptoIO.GCM_IV_LENGTH) {
+				throw new IOException("Blob " + blobName + " is too short to hold an encryption IV");
+			}
+			return iv;
+		}
 	}
 
 	@Override
